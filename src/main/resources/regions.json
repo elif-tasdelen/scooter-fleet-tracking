@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Kadıköy Charging Station",
+    "type": "CHARGING",
+    "latitude": 40.99185,
+    "longitude": 29.02791
+  },
+  {
+    "name": "Beşiktaş No Parking Zone",
+    "type": "NO_PARKING",
+    "latitude": 41.04232,
+    "longitude": 29.00665
+  },
+  {
+    "name": "Şişli Maintenance Center",
+    "type": "MAINTENANCE",
+    "latitude": 41.06012,
+    "longitude": 28.98754
+  }
+]
