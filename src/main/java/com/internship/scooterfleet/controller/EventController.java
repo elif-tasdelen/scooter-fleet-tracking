@@ -21,8 +21,8 @@ public class EventController {
   }
 
   @GetMapping("/events")
-  public List<EventResponse> getEvents(@RequestParam(required = false) EventType type, @RequestParam(required = false) String scooterId) {
-      return eventService.getEvents(type, scooterId);
+  public List<EventResponse> getEvents(@RequestParam(required = false) EventType type, @RequestParam(required = false) String scooterId, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+      return eventService.getEvents(type, scooterId,page,size);
 
   }
   

@@ -16,13 +16,13 @@ public class EventService {
     this.eventRepository = eventRepository;
   }
   
-public List<EventResponse> getEvents(EventType type, String scooterId){
+public List<EventResponse> getEvents(EventType type, String scooterId,int page, int size){
     List<Event> allEvents = eventRepository.findAll();
     List<Event> filtered = allEvents;
 
     if(type != null){
       filtered = filtered.stream().filter(event -> event.getType() == type).collect(Collectors.toList());
-
+ 
     }
     if(scooterId != null){
       filtered = filtered.stream().filter(event -> event.getScooter().getScooterId().equals(scooterId)).collect(Collectors.toList());
@@ -33,8 +33,17 @@ public List<EventResponse> getEvents(EventType type, String scooterId){
       event.getDescription(),
       event.getTimestamp()
     )).collect(Collectors.toList());
+    
+    int fromIndex = page * size;
+    int toIndex = Math.min(fromIndex + size, result.size());
+    if(fromIndex >= result.size()){
+      return List.of();
+    }
+    else{
 
-    return result;
+      List<EventResponse> pagedResult = result.subList(fromIndex, toIndex);
+      return pagedResult;
+    }
 }
 
 }
