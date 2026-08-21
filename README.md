@@ -15,7 +15,7 @@ Built for the Backend Internship Case (Memduha Taşdelen) using **Java 25** and 
 - **Build tool:** Maven (via Maven Wrapper, `mvnw`)
 - **Persistence:** H2 (in-memory)
 - **Object mapping:** Lombok (entities), Jackson (region JSON loading)
-- **Testing:** JUnit 5
+- **Testing:** JUnit 5, Mockito
 
 ---
 
@@ -49,6 +49,25 @@ On startup, `RegionLoader` reads `src/main/resources/regions.json` and loads the
 predefined operational regions (Kadıköy Charging Station, Beşiktaş No Parking Zone,
 Şişli Maintenance Center) into memory.
 
+## How to Run with Docker
+
+Alternatively, run the application in a container (no local Java/Maven installation required):
+
+```bash
+docker compose up
+```
+
+This builds the image (multi-stage build: Maven compiles the project, then the jar
+runs on a lightweight JRE base image) and starts the application on `http://localhost:8080`,
+identical to running it locally.
+
+To build and run without Compose:
+
+```bash
+docker build -t scooter-fleet-tracking .
+docker run -p 8080:8080 scooter-fleet-tracking
+```
+
 ### H2 Console
 
 The database console is available at `http://localhost:8080/h2-console` while the app is running.
@@ -69,13 +88,25 @@ The database console is available at `http://localhost:8080/h2-console` while th
 
 ---
 
+## API Documentation (Swagger / OpenAPI)
+
+While the application is running, interactive API documentation is available at:
+
+```text
+http://localhost:8080/swagger-ui.html
+```
+
+Every endpoint below can be explored and tried directly from that page.
+
+---
+
 ## API Endpoints & Sample Requests
 
 Base path: `/api/v1`
 
 ### 1. Send Telemetry
 
-```
+```text
 POST /api/v1/telemetry
 Content-Type: application/json
 
@@ -94,7 +125,7 @@ and evaluates region-entry, low-battery, and overspeed rules.
 
 ### 2. Get Scooter Status
 
-```
+```text
 GET /api/v1/scooters/{id}
 ```
 
@@ -113,7 +144,7 @@ Example: `GET /api/v1/scooters/SC-1023`
 
 ### 3. Get Total Distance Travelled
 
-```
+```text
 GET /api/v1/scooters/{id}/distance
 ```
 
@@ -126,11 +157,12 @@ GET /api/v1/scooters/{id}/distance
 
 ### 4. List Events
 
-```
+```text
 GET /api/v1/events
 GET /api/v1/events?type=LOW_BATTERY
 GET /api/v1/events?scooterId=SC-1023
 GET /api/v1/events?type=OVERSPEED&scooterId=SC-1023
+GET /api/v1/events?page=0&size=20
 ```
 
 ```json
@@ -146,7 +178,7 @@ GET /api/v1/events?type=OVERSPEED&scooterId=SC-1023
 
 ### 5. Get Statistics
 
-```
+```text
 GET /api/v1/statistics
 ```
 
@@ -169,7 +201,7 @@ with working examples for all endpoints above.
 
 The project follows a **layered architecture** with clear separation of responsibilities:
 
-```
+```text
 com.internship.scooterfleet
 ├── controller/     REST endpoints — parse requests, delegate to services, return responses
 ├── service/        Business logic
@@ -229,8 +261,9 @@ last-triggered timestamp per scooter). None of them persist anything — they re
 **Why:** Before this refactor, all three rules lived as sequential `if` blocks inside one large
 `TelemetryService.processTelemetry()` method. This made the method hard to read, hard to test in
 isolation, and guaranteed to keep growing every time a new rule was added. With the Strategy
-Pattern, each rule is independently testable (see `LowBatteryDetectorTest`), and adding a fourth
-rule in the future requires only a new class — `TelemetryService` doesn't change at all.
+Pattern, each rule is independently testable (see the `service/detection` test package), and
+adding a fourth rule in the future requires only a new class — `TelemetryService` doesn't change
+at all.
 
 ### Design Pattern 2 — Observer (`event` package)
 
@@ -269,30 +302,50 @@ an event. Adding a new consequence (e.g. a future notification service) requires
   as well, so all data resets together).
 - **Filtering on `GET /events`** with both `?type=` and `?scooterId=` applies both filters
   together (logical AND), matching only events that satisfy both conditions.
+- **Pagination on `GET /events`** (`?page=`, `?size=`, defaulting to page 0 / size 20) is applied
+  in-memory after filtering, rather than at the database query level. This keeps the filtering
+  logic (which combines two independent, optional conditions) simple, and is an acceptable
+  trade-off at this project's scale.
 
 ---
 
 ## Testing
 
-Unit tests currently cover:
+Unit tests cover all critical business logic:
 
-- `DistanceCalculatorTest` — verifies the Haversine formula produces the expected distance
+- **`DistanceCalculatorTest`** — verifies the Haversine formula produces the expected distance
   between two known coordinates, and that identical coordinates yield zero distance.
-- `LowBatteryDetectorTest` — verifies that an event is produced when battery is below 15%,
+- **`LowBatteryDetectorTest`** — verifies that an event is produced when battery is below 15%,
   and that no event is produced above that threshold.
+- **`OverspeedDetectorTest`** — verifies that an event is produced when speed exceeds 35 km/h,
+  and that no event is produced at or below that threshold.
+- **`RegionEntryDetectorTest`** — uses Mockito to mock `RegionLoader` (avoiding the need to load
+  the real `regions.json` at startup), verifying that an event is produced when a scooter is
+  within 100m of a known region, and that no event is produced when it is far from every region.
 
 Because each detection rule lives in its own class (Strategy Pattern), each one can be tested in
 complete isolation without needing to spin up the full `TelemetryService` or a database — a
 direct, practical benefit of the chosen design.
 
-*(Additional detector tests and integration tests are planned as time permits — see repository
-commit history for ongoing progress.)*
+---
+
+## Bonus Features Implemented
+
+- **OpenAPI / Swagger** — interactive API docs at `/swagger-ui.html` (see above)
+- **Pagination** — `GET /api/v1/events` supports `?page=` and `?size=` query parameters
+- **Structured Logging** — `EventLoggingListener` logs in a consistent `key=value` format
+  (`event_type=... scooter_id=... description=...`) rather than free-text, making log lines
+  easier to parse and filter
+- **Docker / Docker Compose** — see "How to Run with Docker" above
+- **Global Exception Handling** — centralized via `GlobalExceptionHandler` (`@RestControllerAdvice`)
+- **API Versioning** — all endpoints are namespaced under `/api/v1`
 
 ---
 
 ## Project Status
 
-All 8 mandatory functional requirements, both required design patterns, logging, validation, and
-centralized exception handling are implemented and manually verified via HTTP requests
-(`test-requests.http`) and the H2 console. Bonus features are being added incrementally after
-the initial submission — see commit history for details.
+All 8 mandatory functional requirements, both required design patterns, logging, validation,
+centralized exception handling, and unit tests for all critical business logic are implemented
+and verified — both manually (via `test-requests.http` and the H2 console) and automatically
+(via the test suite). Several bonus features (Swagger, Pagination, Structured Logging, Docker)
+have also been added; see commit history for details.
